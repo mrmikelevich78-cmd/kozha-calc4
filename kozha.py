@@ -26,13 +26,14 @@ class App(tk.Tk):
         self.history = self.load()
         self.vars = {}
         self.last = None
+        self.editing = None
         self.build()
         self.refresh_history()
         self.recalc()
 
     # ---------- интерфейс ----------
     def build(self):
-        nb = ttk.Notebook(self)
+        self.nb = nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True, padx=6, pady=6)
         self.tab_calc = ttk.Frame(nb)
         self.tab_hist = ttk.Frame(nb)
@@ -68,7 +69,7 @@ class App(tk.Tk):
         self.field(g2, "Нитки/клей/краска", "thread", "1", 0)
         self.field(g2, "Часов на изделие", "hours", "2", 1)
         self.field(g2, "Ставка за час", "rate", "8", 2)
-        self.field(g2, "Накладные", "over", "0", 3)
+        self.field(g2, "Накладные (упаковка и т.д.)", "over", "0", 3)
         self.field(g2, "Наценка, %", "margin", "30", 4)
 
         g3 = ttk.LabelFrame(right, text="Фурнитура (на 1 изделие)")
@@ -94,7 +95,7 @@ class App(tk.Tk):
         bar = ttk.Frame(right)
         bar.pack(fill="x")
         ttk.Button(bar, text="Сохранить в историю", command=self.save_current).pack(side="left")
-        ttk.Button(bar, text="Сбросить", command=self.reset).pack(side="left", padx=6)
+        ttk.Button(bar, text="Сбросить фурнитуру", command=self.reset).pack(side="left", padx=6)
 
     def build_hist(self):
         cols = ("name", "qty", "cost", "price", "profit", "total")
@@ -104,8 +105,11 @@ class App(tk.Tk):
             self.htree.heading(c, text=n)
             self.htree.column(c, width=120, anchor="center")
         self.htree.pack(fill="both", expand=True, padx=10, pady=10)
-        ttk.Button(self.tab_hist, text="Удалить выбранное",
-                   command=self.del_hist).pack(pady=(0, 10))
+        self.htree.bind("<Double-1>", self.edit_hist)
+        bar = ttk.Frame(self.tab_hist)
+        bar.pack(pady=(0, 10))
+        ttk.Button(bar, text="Редактировать", command=self.edit_hist).pack(side="left", padx=4)
+        ttk.Button(bar, text="Удалить выбранное", command=self.del_hist).pack(side="left", padx=4)
 
     # ---------- фурнитура ----------
     def add_fit(self):
@@ -150,6 +154,8 @@ class App(tk.Tk):
             "work": round(work, 2), "overhead": round(over, 2),
             "cost": round(cost, 2), "price": round(price, 2),
             "profit": round(price - cost, 2), "total": round(price * qty, 2),
+            "inputs": {k: v.get() for k, v in self.vars.items()},
+            "fittings": [list(x) for x in self.fittings],
         }
         r = self.last
         text = (
@@ -164,12 +170,15 @@ class App(tk.Tk):
             f"Прибыль с шт.:   {r['profit']:>9.2f} {CUR}\n"
             f"Итого за {qty} шт.: {r['total']:>8.2f} {CUR}\n"
         )
+        if self.editing is not None:
+            text += "\n[Редактирование записи из истории]\n"
         self.out.config(state="normal")
         self.out.delete("1.0", "end")
         self.out.insert("1.0", text)
         self.out.config(state="disabled")
 
     def reset(self):
+        self.editing = None
         self.fittings.clear()
         self.refresh_fit()
 
@@ -188,10 +197,18 @@ class App(tk.Tk):
             json.dump(self.history, f, ensure_ascii=False, indent=2)
 
     def save_current(self):
-        self.history.append(dict(self.last))
+        rec = dict(self.last)
+        if self.editing is not None:
+            self.history[self.editing] = rec
+            self.editing = None
+            msg = "Расчёт обновлён."
+        else:
+            self.history.append(rec)
+            msg = "Расчёт сохранён в историю."
         self.save_file()
         self.refresh_history()
-        messagebox.showinfo("Готово", "Расчёт сохранён в историю.")
+        self.recalc()
+        messagebox.showinfo("Готово", msg)
 
     def refresh_history(self):
         self.htree.delete(*self.htree.get_children())
@@ -199,10 +216,30 @@ class App(tk.Tk):
             self.htree.insert("", "end", values=(
                 r["name"], r["qty"], r["cost"], r["price"], r["profit"], r["total"]))
 
+    def edit_hist(self, event=None):
+        sel = self.htree.selection()
+        if not sel:
+            return
+        i = self.htree.index(sel[0])
+        r = self.history[i]
+        if "inputs" not in r:
+            messagebox.showinfo(
+                "Нельзя", "Эта запись старая, в ней нет исходных данных.\n"
+                          "Создайте расчёт заново.")
+            return
+        for k, v in r["inputs"].items():
+            if k in self.vars:
+                self.vars[k].set(v)
+        self.fittings = [tuple(x) for x in r["fittings"]]
+        self.editing = i
+        self.refresh_fit()
+        self.nb.select(self.tab_calc)
+
     def del_hist(self):
         sel = self.htree.selection()
         if sel:
             del self.history[self.htree.index(sel[0])]
+            self.editing = None
             self.save_file()
             self.refresh_history()
 
