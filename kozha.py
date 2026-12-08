@@ -3,10 +3,11 @@
 
 import json
 import os
+import re
 import uuid
 import datetime
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, colorchooser
 
 FILE = "izdeliya.json"
 SETTINGS_FILE = "settings.json"
@@ -22,10 +23,25 @@ THEMES = {
 DEFAULT_THEME = "Windows (авто)"
 
 DARK = {
+    
     "bg": "#2b2b2b", "fg": "#e6e6e6", "field": "#3c3f41",
     "btn": "#4a4a4a", "accent": "#7a4a24",
 }
+DEFAULT_ACCENT = "#7a4a24"
+PRESETS = {
+    "Коричневый": "#7a4a24",
+    "Синий": "#1f6feb",
+    "Зелёный": "#2e8b57",
+    "Красный": "#c0392b",
+    "Фиолетовый": "#7e57c2",
+    "Серый": "#607d8b",
+}
 
+
+def contrast(hex_color):
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return "#000000" if 0.299 * r + 0.587 * g + 0.114 * b > 150 else "#ffffff"
 CATEGORIES = ["Кожа", "Фурнитура", "Нитки и расходники", "Другое"]
 UNITS = ["дм²", "м²", "шт", "м", "г", "кг", "мл", "л"]
 
@@ -226,21 +242,52 @@ class App(tk.Tk):
         ttk.Button(jr, text="Удалить выбранное движение",
                    command=self.del_move).pack(pady=4)
 
-    def build_settings(self):
+        def build_settings(self):
         g = ttk.LabelFrame(self.tab_set, text="Оформление")
         g.pack(fill="x", padx=12, pady=12)
-        ttk.Label(g, text="Тема:").grid(row=0, column=0, padx=8, pady=10, sticky="w")
+
+        ttk.Label(g, text="Тема:").grid(row=0, column=0, padx=8, pady=8, sticky="w")
         self.theme_var = tk.StringVar(value=self.settings["theme"])
         cb = ttk.Combobox(g, textvariable=self.theme_var, values=list(THEMES),
                           state="readonly", width=24)
-        cb.grid(row=0, column=1, padx=8, pady=10)
+        cb.grid(row=0, column=1, padx=8, pady=8, sticky="w")
         cb.bind("<<ComboboxSelected>>", self.on_theme)
-        ttk.Label(g, text="Выбор применяется сразу и запоминается.").grid(
-            row=1, column=0, columnspan=2, padx=8, pady=(0, 10), sticky="w")
 
-    # ---------- темы ----------
+        ttk.Label(g, text="Цвет оформления:").grid(row=1, column=0, padx=8, pady=8, sticky="w")
+        cf = ttk.Frame(g)
+        cf.grid(row=1, column=1, padx=8, pady=8, sticky="w")
+        self.swatch = tk.Label(cf, width=4, bg=self.settings["accent"], relief="solid", bd=1)
+        self.swatch.pack(side="left", padx=(0, 8))
+        ttk.Button(cf, text="Выбрать цвет...", command=self.pick_color).pack(side="left")
+
+        pf = ttk.Frame(g)
+        pf.grid(row=2, column=1, padx=8, pady=4, sticky="w")
+        for name, col in PRESETS.items():
+            ttk.Button(pf, text=name, width=11,
+                       command=lambda c=col: self.set_accent(c)).pack(side="left", padx=2)
+
+        ttk.Label(g, text="Прозрачность окна:").grid(row=3, column=0, padx=8, pady=8, sticky="w")
+        af = ttk.Frame(g)
+        af.grid(row=3, column=1, padx=8, pady=8, sticky="w")
+        self.alpha_var = tk.DoubleVar(value=self.settings["alpha"])
+        sc = ttk.Scale(af, from_=40, to=100, orient="horizontal", length=240,
+                       variable=self.alpha_var, command=self.on_alpha)
+        sc.pack(side="left")
+        sc.bind("<ButtonRelease-1>", self.save_alpha)
+        self.alpha_lbl = ttk.Label(af, text=f"{self.settings['alpha']}%", width=6)
+        self.alpha_lbl.pack(side="left", padx=8)
+
+        ttk.Button(g, text="Сбросить цвет и прозрачность",
+                   command=self.reset_look).grid(row=4, column=1, padx=8, pady=8, sticky="w")
+        ttk.Label(g, text="Выбор применяется сразу и запоминается.\n"
+                          "В темах «Windows (авто)» и «Windows классика» цвет меняет "
+                          "выделение в таблицах.\nЦвет вкладок и кнопок полностью "
+                          "меняется в темах «Светлая» и «Тёмная».").grid(
+            row=5, column=0, columnspan=2, padx=8, pady=(0, 8), sticky="w")
+
+       # ---------- темы ----------
     def load_settings(self):
-        s = {"theme": DEFAULT_THEME}
+        s = {"theme": DEFAULT_THEME, "accent": DEFAULT_ACCENT, "alpha": 100}
         if os.path.exists(SETTINGS_FILE):
             try:
                 with open(SETTINGS_FILE, encoding="utf-8") as f:
@@ -249,6 +296,12 @@ class App(tk.Tk):
                 pass
         if s["theme"] not in THEMES:
             s["theme"] = DEFAULT_THEME
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(s["accent"])):
+            s["accent"] = DEFAULT_ACCENT
+        try:
+            s["alpha"] = max(40, min(100, int(s["alpha"])))
+        except (TypeError, ValueError):
+            s["alpha"] = 100
         return s
 
     def save_settings(self):
@@ -263,13 +316,46 @@ class App(tk.Tk):
         self.save_settings()
         self.apply_theme()
 
+    def set_accent(self, color):
+        self.settings["accent"] = color
+        self.save_settings()
+        self.apply_theme()
+
+    def pick_color(self):
+        res = colorchooser.askcolor(color=self.settings["accent"],
+                                    title="Цвет оформления", parent=self)
+        if res and res[1]:
+            self.set_accent(res[1])
+
+    def on_alpha(self, value):
+        a = int(float(value))
+        self.settings["alpha"] = a
+        self.alpha_lbl.config(text=f"{a}%")
+        try:
+            self.attributes("-alpha", a / 100)
+        except tk.TclError:
+            pass
+
+    def save_alpha(self, event=None):
+        self.save_settings()
+
+    def reset_look(self):
+        self.settings["accent"] = DEFAULT_ACCENT
+        self.settings["alpha"] = 100
+        self.alpha_var.set(100)
+        self.alpha_lbl.config(text="100%")
+        self.save_settings()
+        self.apply_theme()
+
     def apply_theme(self):
         style = ttk.Style(self)
         key = THEMES[self.settings["theme"]]
         available = style.theme_names()
+        acc = self.settings["accent"]
+        on_acc = contrast(acc)
         if key == "dark":
             style.theme_use("clam")
-            d = DARK
+            d = dict(DARK, accent=acc)
             style.configure(".", background=d["bg"], foreground=d["fg"],
                             fieldbackground=d["field"])
             for w in ("TFrame", "TLabel", "TLabelframe"):
@@ -279,8 +365,8 @@ class App(tk.Tk):
             style.map("TCheckbutton", background=[("active", d["bg"])])
             style.configure("TNotebook", background=d["bg"])
             style.configure("TNotebook.Tab", background=d["btn"], foreground=d["fg"])
-            style.map("TNotebook.Tab", background=[("selected", d["accent"])],
-                      foreground=[("selected", "#ffffff")])
+            style.map("TNotebook.Tab", background=[("selected", acc)],
+                      foreground=[("selected", on_acc)])
             style.configure("TEntry", fieldbackground=d["field"], foreground=d["fg"],
                             insertcolor=d["fg"])
             style.configure("TCombobox", fieldbackground=d["field"], foreground=d["fg"],
@@ -288,11 +374,12 @@ class App(tk.Tk):
             style.map("TCombobox", fieldbackground=[("readonly", d["field"])],
                       foreground=[("readonly", d["fg"])])
             style.configure("TButton", background=d["btn"], foreground=d["fg"])
-            style.map("TButton", background=[("active", d["accent"])])
+            style.map("TButton", background=[("active", acc)],
+                      foreground=[("active", on_acc)])
             style.configure("Treeview", background=d["field"], fieldbackground=d["field"],
                             foreground=d["fg"])
-            style.map("Treeview", background=[("selected", d["accent"])],
-                      foreground=[("selected", "#ffffff")])
+            style.map("Treeview", background=[("selected", acc)],
+                      foreground=[("selected", on_acc)])
             style.configure("Treeview.Heading", background=d["btn"], foreground=d["fg"])
             self.configure(bg=d["bg"])
             self.option_add("*TCombobox*Listbox.background", d["field"])
@@ -301,10 +388,23 @@ class App(tk.Tk):
         else:
             name = key if key in available else ("alt" if "alt" in available else "default")
             style.theme_use(name)
+            style.map("Treeview", background=[("selected", acc)],
+                      foreground=[("selected", on_acc)])
+            if name in ("alt", "clam", "default"):
+                style.map("TNotebook.Tab", background=[("selected", acc)],
+                          foreground=[("selected", on_acc)])
+                style.map("TButton", background=[("active", acc)],
+                          foreground=[("active", on_acc)])
             self.configure(bg=style.lookup("TFrame", "background") or "#f0f0f0")
             text_bg, text_fg = "#ffffff", "#000000"
         if hasattr(self, "out"):
             self.out.config(bg=text_bg, fg=text_fg, insertbackground=text_fg)
+        if hasattr(self, "swatch"):
+            self.swatch.config(bg=acc)
+        try:
+            self.attributes("-alpha", self.settings["alpha"] / 100)
+        except tk.TclError:
+            pass
 
     # ---------- склад: данные ----------
     @staticmethod
