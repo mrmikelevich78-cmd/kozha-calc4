@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Калькулятор кожаных изделий с интерфейсом (tkinter) и складом"""
+"""Калькулятор кожаных изделий с интерфейсом (tkinter), складом и темами"""
 
 import json
 import os
@@ -23,10 +23,10 @@ THEMES = {
 DEFAULT_THEME = "Windows (авто)"
 
 DARK = {
-    
     "bg": "#2b2b2b", "fg": "#e6e6e6", "field": "#3c3f41",
     "btn": "#4a4a4a", "accent": "#7a4a24",
 }
+
 DEFAULT_ACCENT = "#7a4a24"
 PRESETS = {
     "Коричневый": "#7a4a24",
@@ -37,11 +37,6 @@ PRESETS = {
     "Серый": "#607d8b",
 }
 
-
-def contrast(hex_color):
-    h = hex_color.lstrip("#")
-    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
-    return "#000000" if 0.299 * r + 0.587 * g + 0.114 * b > 150 else "#ffffff"
 CATEGORIES = ["Кожа", "Фурнитура", "Нитки и расходники", "Другое"]
 UNITS = ["дм²", "м²", "шт", "м", "г", "кг", "мл", "л"]
 
@@ -56,6 +51,12 @@ def num(s, default=0.0):
 def fmt(x):
     s = f"{x:.2f}".rstrip("0").rstrip(".")
     return s or "0"
+
+
+def contrast(hex_color):
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return "#000000" if 0.299 * r + 0.587 * g + 0.114 * b > 150 else "#ffffff"
 
 
 class App(tk.Tk):
@@ -242,7 +243,7 @@ class App(tk.Tk):
         ttk.Button(jr, text="Удалить выбранное движение",
                    command=self.del_move).pack(pady=4)
 
-        def build_settings(self):
+    def build_settings(self):
         g = ttk.LabelFrame(self.tab_set, text="Оформление")
         g.pack(fill="x", padx=12, pady=12)
 
@@ -285,7 +286,7 @@ class App(tk.Tk):
                           "меняется в темах «Светлая» и «Тёмная».").grid(
             row=5, column=0, columnspan=2, padx=8, pady=(0, 8), sticky="w")
 
-       # ---------- темы ----------
+    # ---------- темы ----------
     def load_settings(self):
         s = {"theme": DEFAULT_THEME, "accent": DEFAULT_ACCENT, "alpha": 100}
         if os.path.exists(SETTINGS_FILE):
